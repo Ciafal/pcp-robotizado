@@ -3,14 +3,15 @@ import { Button } from '@/components/ui/button'
 import {
   StockHistoryFilterState,
   StockHistoryKPIs,
-  MatrizLinhaHierarquia,
+  StockHistorySnapshotRecord,
+  StockHistoryParamRecord,
 } from '../../types/pcp-stock-history'
 import {
-  fetchStockSnapshots,
-  calculateKPIs,
-  buildMatrizANO2026,
-  triggerSapCapture,
-  fetchStockParams,
+  fetchStockHistorySnapshots,
+  calculateStockHistoryKPIs,
+  buildMatrizHierarquia,
+  triggerSapStockCapture,
+  getStockHistoryParameters,
 } from '../../services/pcp-stock-history-service'
 import { StockHistoryFilterBar } from '../../components/pcp-stock-history/StockHistoryFilterBar'
 import { StockHistoryCardsGrid } from '../../components/pcp-stock-history/StockHistoryCardsGrid'
@@ -43,7 +44,7 @@ export const StockHistoryConsultaPage: React.FC = () => {
   const [filtros, setFiltros] = useState<StockHistoryFilterState>({
     empresa: 'TODAS',
     centro: 'TODOS',
-    linha: 'TODAS',
+    linha_producao: 'TODOS',
     deposito: 'TODOS',
     grupo_estoque: 'TODOS',
     proprietario: 'TODOS',
@@ -71,11 +72,12 @@ export const StockHistoryConsultaPage: React.FC = () => {
   // Estados de Dados
   const [loading, setLoading] = useState(true)
   const [refreshingSap, setRefreshingSap] = useState(false)
-  const [snapshots, setSnapshots] = useState<any[]>([])
-  const [params, setParams] = useState<any[]>([])
+  const [snapshots, setSnapshots] = useState<StockHistorySnapshotRecord[]>([])
+  const [params, setParams] = useState<StockHistoryParamRecord[]>([])
 
   // Modais
   const [drilldownKey, setDrilldownKey] = useState<string | null>(null)
+  const [drilldownTitle, setDrilldownTitle] = useState('Indicador')
   const [compareModalOpen, setCompareModalOpen] = useState(false)
   const [exportModalOpen, setExportModalOpen] = useState(false)
   const [saveQueryModalOpen, setSaveQueryModalOpen] = useState(false)
@@ -85,8 +87,8 @@ export const StockHistoryConsultaPage: React.FC = () => {
     setLoading(true)
     try {
       const [snapRes, paramRes] = await Promise.all([
-        fetchStockSnapshots(filtros),
-        fetchStockParams(),
+        fetchStockHistorySnapshots(filtros),
+        getStockHistoryParameters(),
       ])
       setSnapshots(snapRes)
       setParams(paramRes)
@@ -105,10 +107,12 @@ export const StockHistoryConsultaPage: React.FC = () => {
   const handleRefreshSap = async () => {
     setRefreshingSap(true)
     try {
-      const res = await triggerSapCapture(filtros.centro !== 'TODOS' ? filtros.centro : undefined)
+      const res = await triggerSapStockCapture({
+        centro: filtros.centro !== 'TODOS' ? filtros.centro : undefined,
+      })
       toast({
         title: 'Status da Integração SAP',
-        description: res.message,
+        description: res.mensagem || res.error || 'Solicitação registrada.',
       })
       await loadData()
     } catch (err: any) {
@@ -124,12 +128,18 @@ export const StockHistoryConsultaPage: React.FC = () => {
 
   // Matriz hierárquica e KPIs calculados
   const matriz = useMemo(() => {
-    return buildMatrizANO2026(snapshots, params, filtros)
-  }, [snapshots, params, filtros])
+    return buildMatrizHierarquia(
+      snapshots,
+      params,
+      filtros.datas_especificas && filtros.datas_especificas.length > 0
+        ? filtros.datas_especificas
+        : [],
+    )
+  }, [snapshots, params, filtros.datas_especificas])
 
   const kpis: StockHistoryKPIs = useMemo(() => {
-    return calculateKPIs(snapshots, matriz.datas, filtros)
-  }, [snapshots, matriz.datas, filtros])
+    return calculateStockHistoryKPIs(matriz)
+  }, [matriz])
 
   const cardTitles: Record<string, string> = {
     estoque_total: 'Estoque Total',
@@ -245,13 +255,14 @@ export const StockHistoryConsultaPage: React.FC = () => {
 
       {/* Barra de Filtros Compacta e Recolhível */}
       <StockHistoryFilterBar
-        filtros={filtros}
+        filters={filtros}
         onChange={setFiltros}
+        onSearch={() => loadData()}
         onReset={() => {
           setFiltros({
             empresa: 'TODAS',
             centro: 'TODOS',
-            linha: 'TODAS',
+            linha_producao: 'TODOS',
             deposito: 'TODOS',
             grupo_estoque: 'TODOS',
             proprietario: 'TODOS',
@@ -272,12 +283,19 @@ export const StockHistoryConsultaPage: React.FC = () => {
             criterio_consolidacao: 'FECHAMENTO',
           })
         }}
-        onRefreshSap={handleRefreshSap}
+        onTriggerSap={handleRefreshSap}
         onSaveQuery={() => setSaveQueryModalOpen(true)}
+        loadingSap={refreshingSap}
       />
 
       {/* Cards de Indicadores (Topo) */}
-      <StockHistoryCardsGrid kpis={kpis} onCardClick={(cardKey) => setDrilldownKey(cardKey)} />
+      <StockHistoryCardsGrid
+        kpis={kpis}
+        onCardClick={(cardKey, cardTitle) => {
+          setDrilldownKey(cardKey)
+          setDrilldownTitle(cardTitle)
+        }}
+      />
 
       {/* Barra de Controle da Tabela Matriz */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3 rounded-lg border border-slate-200">
@@ -322,10 +340,11 @@ export const StockHistoryConsultaPage: React.FC = () => {
 
       {/* Tabela Matriz com 3 Primeiras Colunas Fixas e 2 Níveis de Cabeçalho */}
       <StockHistoryTable
-        matriz={matriz}
+        linhas={matriz.linhas}
+        datas={matriz.datas}
         visao={visao}
-        searchTerm={searchTerm}
-        onSearchTermChange={setSearchTerm}
+        onVisaoChange={setVisao}
+        loading={loading}
       />
 
       {/* Rodapé Informativo */}
@@ -349,7 +368,7 @@ export const StockHistoryConsultaPage: React.FC = () => {
           open={Boolean(drilldownKey)}
           onOpenChange={(open) => !open && setDrilldownKey(null)}
           cardKey={drilldownKey}
-          cardTitle={cardTitles[drilldownKey] || 'Indicador'}
+          cardTitle={drilldownTitle || cardTitles[drilldownKey] || 'Indicador'}
           snapshots={snapshots}
           dataReferencia={kpis.data_mais_recente}
         />
