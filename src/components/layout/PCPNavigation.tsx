@@ -66,6 +66,8 @@ import {
   ListChecks,
   Radio,
   Truck,
+  TableProperties,
+  LineChart as LineChartIcon,
 } from 'lucide-react'
 import { Can } from '@/components/auth/Can'
 import { ADSimulatorSwitcher } from '@/components/auth/ADSimulatorSwitcher'
@@ -1209,6 +1211,35 @@ export const officialNavGroups: NavGroup[] = [
     ],
   },
   {
+    groupTitle: 'HISTÓRICO ESTOQUE',
+    items: [
+      {
+        title: 'Consulta Histórica',
+        href: '/pcp/historico-estoque/consulta',
+        icon: TableProperties,
+        permission: 'pcp.stock_history.view',
+      },
+      {
+        title: 'Evolução de Estoque',
+        href: '/pcp/historico-estoque/evolucao',
+        icon: LineChartIcon,
+        permission: 'pcp.stock_history.view',
+      },
+      {
+        title: 'Análise de IA',
+        href: '/pcp/historico-estoque/ia',
+        icon: Sparkles,
+        permission: 'pcp.stock_history.ia',
+      },
+      {
+        title: 'Parametrização',
+        href: '/pcp/historico-estoque/parametrizacao',
+        icon: SlidersHorizontal,
+        permission: 'pcp.stock_history.params',
+      },
+    ],
+  },
+  {
     groupTitle: 'GESTÃO DE MP',
     items: [
       {
@@ -1467,6 +1498,8 @@ export const PCPSidebar: React.FC = () => {
       const isIndustrializadorRoute =
         g.groupTitle === 'GESTÃO INDUSTRIALIZADOR' &&
         currentPath.startsWith('/pcp/gestao-industrializador')
+      const isStockHistoryRoute =
+        g.groupTitle === 'HISTÓRICO ESTOQUE' && currentPath.startsWith('/pcp/historico-estoque')
       // Auto-expansão do grupo CADASTROS quando currentPath.startsWith('/pcp/cadastros')
       const isCadastrosRoute =
         g.groupTitle === 'CADASTROS' && currentPath.startsWith('/pcp/cadastros')
@@ -1496,6 +1529,7 @@ export const PCPSidebar: React.FC = () => {
         isCadastrosRoute ||
         isProgramacaoRoute ||
         isIndustrializadorRoute ||
+        isStockHistoryRoute ||
         isReuniaoRoute ||
         isRelatoriosRoute
       ) {
