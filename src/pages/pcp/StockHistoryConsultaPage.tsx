@@ -1,6 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react'
-import { Card } from '../ui/card'
-import { Button } from '../ui/button'
+import { Button } from '@/components/ui/button'
 import {
   StockHistoryFilterState,
   StockHistoryKPIs,
