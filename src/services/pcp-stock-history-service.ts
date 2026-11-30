@@ -517,6 +517,7 @@ export async function logStockHistoryAudit(entry: {
       user_role: authUser?.role || 'PCP_PROGRAMMER',
       event_type: 'SCHEDULE_ACTION',
       action: entry.action,
+      resource: 'PCP_STOCK_HISTORY',
       module: 'PCP_HISTORICO_ESTOQUE',
       screen: entry.screen || 'HISTORICO_ESTOQUE',
       outcome: 'SUCCESS',
