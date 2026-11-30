@@ -14,46 +14,59 @@ import {
   Legend,
 } from 'recharts'
 import { StockHistoryFilterState } from '../../types/pcp-stock-history'
-import { fetchStockSnapshots, buildMatrizANO2026 } from '../../services/pcp-stock-history-service'
+import {
+  fetchStockHistorySnapshots,
+  buildMatrizHierarquia,
+  getStockHistoryParameters,
+} from '../../services/pcp-stock-history-service'
 import { StockHistoryFilterBar } from '../../components/pcp-stock-history/StockHistoryFilterBar'
 import { formatTons3Decimals } from '../../lib/formatters-ptbr'
 import { TrendingUp, BarChart3, LineChart as LineChartIcon, Download, Layers } from 'lucide-react'
 import { toast } from '../../hooks/use-toast'
 
+const DEFAULT_FILTERS: StockHistoryFilterState = {
+  empresa: 'TODAS',
+  centro: 'TODOS',
+  linha_producao: 'TODOS',
+  deposito: 'TODOS',
+  grupo_estoque: 'TODOS',
+  proprietario: 'TODOS',
+  terceiro: 'TODOS',
+  tipo_material: 'TODOS',
+  classificacao: 'TODAS',
+  familia: 'TODAS',
+  codigo_sap: '',
+  descricao_material: '',
+  situacao_estoque: 'TODAS',
+  data_inicial: '2026-01-01',
+  data_final: '2026-04-10',
+  datas_especificas: [],
+  ano: '2026',
+  mes: 'TODOS',
+  unidade_medida: 't',
+  periodicidade: 'MENSAL',
+  criterio_consolidacao: 'FECHAMENTO',
+}
+
 export const StockHistoryEvolucaoPage: React.FC = () => {
-  const [filtros, setFiltros] = useState<StockHistoryFilterState>({
-    empresa: 'TODAS',
-    centro: 'TODOS',
-    linha: 'TODAS',
-    deposito: 'TODOS',
-    grupo_estoque: 'TODOS',
-    proprietario: 'TODOS',
-    terceiro: 'TODOS',
-    tipo_material: 'TODOS',
-    classificacao: 'TODAS',
-    familia: 'TODAS',
-    codigo_sap: '',
-    descricao_material: '',
-    situacao_estoque: 'TODAS',
-    data_inicial: '2026-01-01',
-    data_final: '2026-04-10',
-    datas_especificas: [],
-    ano: '2026',
-    mes: 'TODOS',
-    unidade_medida: 't',
-    periodicidade: 'MENSAL',
-    criterio_consolidacao: 'FECHAMENTO',
-  })
+  const [filtros, setFiltros] = useState<StockHistoryFilterState>({ ...DEFAULT_FILTERS })
 
   const [loading, setLoading] = useState(true)
   const [snapshots, setSnapshots] = useState<any[]>([])
+  const [params, setParams] = useState<any[]>([])
+  const [dirty, setDirty] = useState(true)
   const [chartType, setChartType] = useState<'LINE' | 'BAR'>('LINE')
 
   const loadData = async () => {
     setLoading(true)
+    setDirty(false)
     try {
-      const data = await fetchStockSnapshots(filtros)
+      const [data, paramRes] = await Promise.all([
+        fetchStockHistorySnapshots(filtros),
+        getStockHistoryParameters(),
+      ])
       setSnapshots(data)
+      setParams(paramRes)
     } catch (err: any) {
       console.error('Erro ao carregar snapshots de evolução:', err)
     } finally {
@@ -62,12 +75,13 @@ export const StockHistoryEvolucaoPage: React.FC = () => {
   }
 
   useEffect(() => {
-    loadData()
-  }, [filtros])
+    if (dirty) loadData()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dirty, filtros])
 
   const matriz = useMemo(() => {
-    return buildMatrizANO2026(snapshots, [], filtros)
-  }, [snapshots, filtros])
+    return buildMatrizHierarquia(snapshots, params, [])
+  }, [snapshots, params])
 
   // Séries temporais consolidadas
   const chartData = useMemo(() => {
@@ -223,32 +237,27 @@ export const StockHistoryEvolucaoPage: React.FC = () => {
 
       {/* Filtros */}
       <StockHistoryFilterBar
-        filtros={filtros}
-        onChange={setFiltros}
-        onReset={() => {
-          setFiltros({
-            empresa: 'TODAS',
-            centro: 'TODOS',
-            linha: 'TODAS',
-            deposito: 'TODOS',
-            grupo_estoque: 'TODOS',
-            proprietario: 'TODOS',
-            terceiro: 'TODOS',
-            tipo_material: 'TODOS',
-            classificacao: 'TODAS',
-            familia: 'TODAS',
-            codigo_sap: '',
-            descricao_material: '',
-            situacao_estoque: 'TODAS',
-            data_inicial: '2026-01-01',
-            data_final: '2026-04-10',
-            datas_especificas: [],
-            ano: '2026',
-            mes: 'TODOS',
-            unidade_medida: 't',
-            periodicidade: 'MENSAL',
-            criterio_consolidacao: 'FECHAMENTO',
+        filters={filtros}
+        onChange={(f) => {
+          setFiltros(f)
+          setDirty(true)
+        }}
+        onSearch={loadData}
+        onTriggerSap={() => {
+          toast({
+            title: 'Atualização SAP',
+            description: 'Disponível na tela de Consulta Histórica.',
           })
+        }}
+        onSaveQuery={() => {
+          toast({
+            title: 'Salvar Consulta',
+            description: 'Salvamento de consultas está disponível na tela de Consulta Histórica.',
+          })
+        }}
+        onReset={() => {
+          setFiltros({ ...DEFAULT_FILTERS })
+          setDirty(true)
         }}
       />
 
