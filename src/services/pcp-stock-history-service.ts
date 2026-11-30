@@ -552,13 +552,23 @@ export async function saveSavedQuery(query: {
 }): Promise<SavedQueryRecord | null> {
   try {
     const authUser = pb.authStore.record
-    const res = await pb
-      .collection(STOCK_HISTORY_COLLECTIONS.savedQueries)
-      .create<SavedQueryRecord>({
-        ...query,
-        user_id: authUser?.id || '',
-      })
-    return res
+    // A collection pcp_stock_history_saved_queries usa titulo/visao_padrao
+    // (ver migration 1774000196), não nome/visao.
+    const res = await pb.collection(STOCK_HISTORY_COLLECTIONS.savedQueries).create<any>({
+      titulo: query.nome,
+      descricao: query.descricao || '',
+      visao_padrao: query.visao,
+      filtros_json: query.filtros_json,
+      user_id: authUser?.id || '',
+      user_name: authUser?.name || '',
+    })
+    return {
+      id: res?.id,
+      nome: res?.titulo ?? query.nome,
+      descricao: res?.descricao,
+      filtros_json: query.filtros_json,
+      visao: (res?.visao_padrao as 'SINTETICA' | 'ANALITICA') ?? query.visao,
+    }
   } catch (err) {
     return null
   }
