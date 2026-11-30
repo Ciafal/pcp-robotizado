@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react'
+import { pb } from '../../lib/pocketbase/client'
 import { Card } from '../../components/ui/card'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Label } from '../../components/ui/label'
+import { Checkbox } from '../../components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -17,28 +19,31 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../components/ui/select'
-import { StockHistoryParamRecord, StockHistoryAuditLogRecord } from '../../types/pcp-stock-history'
+import { StockHistoryParamRecord } from '../../types/pcp-stock-history'
 import {
-  fetchStockParams,
-  saveStockParam,
-  fetchAuditLogs,
+  getStockHistoryParameters,
+  saveStockHistoryParameter,
 } from '../../services/pcp-stock-history-service'
-import {
-  SlidersHorizontal,
-  Plus,
-  Edit2,
-  Trash2,
-  ShieldCheck,
-  Clock,
-  AlertTriangle,
-  History,
-  CheckCircle,
-} from 'lucide-react'
+import { formatTons3Decimals } from '../../lib/formatters-ptbr'
+import { SlidersHorizontal, Plus, Edit2, ShieldCheck, Clock, Loader2 } from 'lucide-react'
 import { toast } from '../../hooks/use-toast'
+
+/** Registro de log de auditoria gravado por logStockHistoryAudit (pcp_audit_logs). */
+interface AuditLogRow {
+  id: string
+  created?: string
+  action: string
+  screen?: string
+  outcome: string
+  user_email?: string
+  details?: Record<string, any>
+}
+
+const AUDIT_COLLECTION = 'pcp_audit_logs'
 
 export const StockHistoryParametrizacaoPage: React.FC = () => {
   const [params, setParams] = useState<StockHistoryParamRecord[]>([])
-  const [auditLogs, setAuditLogs] = useState<StockHistoryAuditLogRecord[]>([])
+  const [auditLogs, setAuditLogs] = useState<AuditLogRow[]>([])
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState<'GRUPOS' | 'HORARIO' | 'AUDITORIA'>('GRUPOS')
 
@@ -47,18 +52,38 @@ export const StockHistoryParametrizacaoPage: React.FC = () => {
   const [editingParam, setEditingParam] = useState<Partial<StockHistoryParamRecord> | null>(null)
   const [saving, setSaving] = useState(false)
 
-  // Campos de Horário de Captura Diária SAP
+  // Campos de Horário de Captura Diária SAP (parametro tipo CAPTURA persistido)
   const [horarioCaptura, setHorarioCaptura] = useState('23:00')
+  const [capturaParam, setCapturaParam] = useState<StockHistoryParamRecord | null>(null)
   const [savingHorario, setSavingHorario] = useState(false)
 
   const loadData = async () => {
     setLoading(true)
     try {
-      const [pRes, aRes] = await Promise.all([fetchStockParams(), fetchAuditLogs()])
+      const [pRes, aRes] = await Promise.all([
+        getStockHistoryParameters(),
+        pb
+          .collection(AUDIT_COLLECTION)
+          .getList<AuditLogRow>(1, 50, {
+            filter: "module = 'PCP_HISTORICO_ESTOQUE'",
+            sort: '-created',
+          })
+          .then((r) => r.items)
+          .catch(() => [] as AuditLogRow[]),
+      ])
       setParams(pRes)
       setAuditLogs(aRes)
+
+      const captura = pRes.find((p) => p.tipo_parametro === 'CAPTURA')
+      setCapturaParam(captura || null)
+      if (captura?.horario_captura) setHorarioCaptura(captura.horario_captura)
     } catch (err: any) {
       console.error('Erro ao carregar parametrização:', err)
+      toast({
+        title: 'Erro ao carregar parametrização',
+        description: err?.message || 'Falha inesperada.',
+        variant: 'destructive',
+      })
     } finally {
       setLoading(false)
     }
@@ -66,20 +91,20 @@ export const StockHistoryParametrizacaoPage: React.FC = () => {
 
   useEffect(() => {
     loadData()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const handleOpenNew = () => {
     setEditingParam({
-      tipo_registro: 'GRUPO_ESTOQUE',
-      chave: '',
-      descricao: '',
+      tipo_parametro: 'CLASSIFICACAO',
+      codigo: '',
+      nome: '',
       empresa: 'CIAFAL',
       ordem: params.length + 1,
       estoque_minimo_t: 0,
       estoque_maximo_t: 0,
       estoque_ideal_t: 0,
-      limite_alerta_t: 0,
-      status_ativo: true,
+      ativo: true,
     })
     setModalOpen(true)
   }
@@ -91,10 +116,10 @@ export const StockHistoryParametrizacaoPage: React.FC = () => {
 
   const handleSaveParam = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!editingParam || !editingParam.chave || !editingParam.descricao) {
+    if (!editingParam || !editingParam.codigo?.trim() || !editingParam.nome?.trim()) {
       toast({
         title: 'Campos obrigatórios',
-        description: 'Chave e Descrição são campos indispensáveis.',
+        description: 'Código e Nome/Descrição são campos indispensáveis.',
         variant: 'destructive',
       })
       return
@@ -102,7 +127,21 @@ export const StockHistoryParametrizacaoPage: React.FC = () => {
 
     setSaving(true)
     try {
-      await saveStockParam(editingParam)
+      const res = await saveStockHistoryParameter({
+        ...editingParam,
+        codigo: editingParam.codigo.trim(),
+        nome: editingParam.nome.trim(),
+        ordem: Number(editingParam.ordem) || 1,
+        ativo: editingParam.ativo ?? true,
+      })
+      if (!res.success) {
+        toast({
+          title: 'Erro ao salvar parâmetro',
+          description: res.error || 'Falha na gravação.',
+          variant: 'destructive',
+        })
+        return
+      }
       toast({
         title: 'Parâmetro gravado',
         description: 'Regra de estoque atualizada com log de auditoria registrado.',
@@ -113,7 +152,7 @@ export const StockHistoryParametrizacaoPage: React.FC = () => {
     } catch (err: any) {
       toast({
         title: 'Erro ao salvar parâmetro',
-        description: err.message,
+        description: err?.message || 'Falha inesperada.',
         variant: 'destructive',
       })
     } finally {
@@ -121,15 +160,50 @@ export const StockHistoryParametrizacaoPage: React.FC = () => {
     }
   }
 
-  const handleSaveHorario = () => {
+  // Gravação real do horário de captura: cria/atualiza um parâmetro do tipo CAPTURA
+  const handleSaveHorario = async () => {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(horarioCaptura)) {
+      toast({
+        title: 'Horário inválido',
+        description: 'Informe um horário no formato HH:MM (24h).',
+        variant: 'destructive',
+      })
+      return
+    }
+
     setSavingHorario(true)
-    setTimeout(() => {
-      setSavingHorario(false)
+    try {
+      const res = await saveStockHistoryParameter({
+        ...(capturaParam ? { id: capturaParam.id } : {}),
+        tipo_parametro: 'CAPTURA',
+        codigo: capturaParam?.codigo || 'CAPTURA_SAP_DIARIA',
+        nome: capturaParam?.nome || 'Captura Noturna SAP',
+        ordem: capturaParam?.ordem || 1,
+        ativo: true,
+        horario_captura: horarioCaptura,
+      })
+      if (!res.success) {
+        toast({
+          title: 'Erro ao salvar horário de captura',
+          description: res.error || 'Falha na gravação.',
+          variant: 'destructive',
+        })
+        return
+      }
       toast({
         title: 'Horário de Captura Atualizado',
-        description: `O job cron diário de snapshots agora rodará às ${horarioCaptura} (Horário de Brasília).`,
+        description: `O job diário de snapshots está parametrizado para às ${horarioCaptura} (Horário de Brasília).`,
       })
-    }, 600)
+      await loadData()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao salvar horário de captura',
+        description: err?.message || 'Falha inesperada.',
+        variant: 'destructive',
+      })
+    } finally {
+      setSavingHorario(false)
+    }
   }
 
   return (
@@ -215,65 +289,73 @@ export const StockHistoryParametrizacaoPage: React.FC = () => {
             </span>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
-              <thead className="bg-slate-50 text-slate-700 border-b border-slate-200 font-semibold">
-                <tr>
-                  <th className="p-3">Ordem</th>
-                  <th className="p-3">Empresa</th>
-                  <th className="p-3">Chave</th>
-                  <th className="p-3">Descrição / Classificação</th>
-                  <th className="p-3">Tipo</th>
-                  <th className="p-3 text-right">Estoque Ideal (t)</th>
-                  <th className="p-3 text-center">Status</th>
-                  <th className="p-3 text-center">Ações</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {params.length === 0 ? (
+          {loading ? (
+            <div className="p-8 flex items-center justify-center gap-2 text-slate-500 text-xs">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              Carregando parâmetros...
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 text-slate-700 border-b border-slate-200 font-semibold">
                   <tr>
-                    <td colSpan={8} className="p-6 text-center text-slate-400">
-                      Nenhum parâmetro cadastrado no momento.
-                    </td>
+                    <th className="p-3">Ordem</th>
+                    <th className="p-3">Empresa</th>
+                    <th className="p-3">Código</th>
+                    <th className="p-3">Nome / Classificação</th>
+                    <th className="p-3">Tipo</th>
+                    <th className="p-3 text-right">Estoque Ideal (t)</th>
+                    <th className="p-3 text-center">Status</th>
+                    <th className="p-3 text-center">Ações</th>
                   </tr>
-                ) : (
-                  params.map((p) => (
-                    <tr key={p.id} className="hover:bg-slate-50">
-                      <td className="p-3 font-mono font-bold text-slate-500">{p.ordem}</td>
-                      <td className="p-3 font-semibold text-slate-800">{p.empresa}</td>
-                      <td className="p-3 font-mono text-[#004c97] font-semibold">{p.chave}</td>
-                      <td className="p-3 font-medium text-slate-900">{p.descricao}</td>
-                      <td className="p-3 text-slate-600">{p.tipo_registro}</td>
-                      <td className="p-3 text-right font-mono font-bold">
-                        {Number(p.estoque_ideal_t || 0).toFixed(3)} t
-                      </td>
-                      <td className="p-3 text-center">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                            p.status_ativo
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          {p.status_ativo ? 'ATIVO' : 'INATIVO'}
-                        </span>
-                      </td>
-                      <td className="p-3 text-center">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => handleOpenEdit(p)}
-                          className="h-7 w-7 text-slate-600 hover:text-blue-600"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </Button>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {params.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="p-6 text-center text-slate-400">
+                        Nenhum parâmetro cadastrado no momento.
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                  ) : (
+                    params.map((p) => (
+                      <tr key={p.id} className="hover:bg-slate-50">
+                        <td className="p-3 font-mono font-bold text-slate-500">{p.ordem}</td>
+                        <td className="p-3 font-semibold text-slate-800">{p.empresa || '—'}</td>
+                        <td className="p-3 font-mono text-[#004c97] font-semibold">{p.codigo}</td>
+                        <td className="p-3 font-medium text-slate-900">{p.nome}</td>
+                        <td className="p-3 text-slate-600">{p.tipo_parametro}</td>
+                        <td className="p-3 text-right font-mono font-bold">
+                          {formatTons3Decimals(p.estoque_ideal_t ?? 0)}
+                        </td>
+                        <td className="p-3 text-center">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              p.ativo
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {p.ativo ? 'ATIVO' : 'INATIVO'}
+                          </span>
+                        </td>
+                        <td className="p-3 text-center">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => handleOpenEdit(p)}
+                            aria-label={`Editar parâmetro ${p.codigo}`}
+                            className="h-7 w-7 text-slate-600 hover:text-blue-600"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </Button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
         </Card>
       )}
 
@@ -288,7 +370,7 @@ export const StockHistoryParametrizacaoPage: React.FC = () => {
               </h2>
               <p className="text-xs text-slate-500">
                 Define o horário de execução do job diário (cronAdd) para consolidação imutável dos
-                saldos.
+                saldos. O valor é persistido como parâmetro do tipo CAPTURA.
               </p>
             </div>
           </div>
@@ -334,19 +416,26 @@ export const StockHistoryParametrizacaoPage: React.FC = () => {
                 disabled={savingHorario}
                 className="h-8 text-xs bg-[#004c97] hover:bg-[#003870] text-white"
               >
-                {savingHorario ? 'Salvando...' : 'Atualizar Horário de Captura'}
+                {savingHorario ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />
+                    Salvando...
+                  </>
+                ) : (
+                  'Atualizar Horário de Captura'
+                )}
               </Button>
             </div>
           </div>
         </Card>
       )}
 
-      {/* ABA 3: Logs de Auditoria */}
+      {/* ABA 3: Logs de Auditoria (fonte real: pcp_audit_logs, module = PCP_HISTORICO_ESTOQUE) */}
       {activeTab === 'AUDITORIA' && (
         <Card className="bg-white border-slate-200 shadow-sm overflow-hidden">
           <div className="p-4 border-b border-slate-100 flex items-center justify-between">
             <span className="text-xs font-bold text-slate-800 uppercase tracking-wide">
-              Trilha de Auditoria (Consultas, Exportações, Parâmetros e Capturas SAP)
+              Trilha de Auditoria (Parâmetros e Capturas SAP deste módulo)
             </span>
           </div>
 
@@ -356,7 +445,7 @@ export const StockHistoryParametrizacaoPage: React.FC = () => {
                 <tr>
                   <th className="p-3">Data/Hora</th>
                   <th className="p-3">Ação</th>
-                  <th className="p-3">Entidade</th>
+                  <th className="p-3">Tela</th>
                   <th className="p-3">Usuário</th>
                   <th className="p-3">Status</th>
                   <th className="p-3">Detalhes</th>
@@ -373,27 +462,27 @@ export const StockHistoryParametrizacaoPage: React.FC = () => {
                   auditLogs.map((l) => (
                     <tr key={l.id} className="hover:bg-slate-50">
                       <td className="p-3 font-mono text-slate-600">
-                        {new Date(l.created || l.data_hora).toLocaleString('pt-BR')}
+                        {l.created ? new Date(l.created).toLocaleString('pt-BR') : '—'}
                       </td>
-                      <td className="p-3 font-semibold text-slate-800">{l.acao}</td>
-                      <td className="p-3 text-slate-600 font-mono">{l.entidade}</td>
-                      <td className="p-3 font-medium text-slate-900">{l.usuario_email}</td>
+                      <td className="p-3 font-semibold text-slate-800">{l.action}</td>
+                      <td className="p-3 text-slate-600 font-mono">{l.screen || '—'}</td>
+                      <td className="p-3 font-medium text-slate-900">{l.user_email || '—'}</td>
                       <td className="p-3">
                         <span
                           className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                            l.status === 'SUCESSO'
+                            l.outcome === 'SUCCESS'
                               ? 'bg-emerald-100 text-emerald-800'
                               : 'bg-red-100 text-red-800'
                           }`}
                         >
-                          {l.status}
+                          {l.outcome === 'SUCCESS' ? 'SUCESSO' : l.outcome}
                         </span>
                       </td>
                       <td
                         className="p-3 text-slate-500 font-mono text-[11px] max-w-xs truncate"
-                        title={JSON.stringify(l.valores_novos || {})}
+                        title={JSON.stringify(l.details || {})}
                       >
-                        {JSON.stringify(l.valores_novos || {})}
+                        {JSON.stringify(l.details || {})}
                       </td>
                     </tr>
                   ))
@@ -413,7 +502,7 @@ export const StockHistoryParametrizacaoPage: React.FC = () => {
                 {editingParam.id ? 'Editar Parâmetro de Estoque' : 'Novo Parâmetro de Estoque'}
               </DialogTitle>
               <DialogDescription className="text-xs text-slate-600">
-                Configure a regra de classificação ou subtotal para o PCP Robotizado.
+                Configure a regra de classificação ou grupo para o PCP Robotizado.
               </DialogDescription>
             </DialogHeader>
 
@@ -424,14 +513,14 @@ export const StockHistoryParametrizacaoPage: React.FC = () => {
                     htmlFor="param-empresa"
                     className="text-xs font-semibold text-slate-700 block mb-1"
                   >
-                    Empresa *
+                    Empresa
                   </Label>
                   <Input
                     id="param-empresa"
                     value={editingParam.empresa || ''}
                     onChange={(e) => setEditingParam({ ...editingParam, empresa: e.target.value })}
                     className="text-xs h-8 bg-white"
-                    required
+                    autoComplete="off"
                   />
                 </div>
 
@@ -440,29 +529,32 @@ export const StockHistoryParametrizacaoPage: React.FC = () => {
                     htmlFor="param-tipo"
                     className="text-xs font-semibold text-slate-700 block mb-1"
                   >
-                    Tipo de Registro *
+                    Tipo de Parâmetro *
                   </Label>
                   <Select
-                    value={editingParam.tipo_registro || 'GRUPO_ESTOQUE'}
+                    value={editingParam.tipo_parametro || 'CLASSIFICACAO'}
                     onValueChange={(v) =>
-                      setEditingParam({ ...editingParam, tipo_registro: v as any })
+                      setEditingParam({
+                        ...editingParam,
+                        tipo_parametro: v as StockHistoryParamRecord['tipo_parametro'],
+                      })
                     }
                   >
                     <SelectTrigger id="param-tipo" className="h-8 text-xs bg-white">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="GRUPO_ESTOQUE" className="text-xs">
-                        Grupo de Estoque
+                      <SelectItem value="GRUPO" className="text-xs">
+                        Grupo
                       </SelectItem>
                       <SelectItem value="CLASSIFICACAO" className="text-xs">
                         Classificação
                       </SelectItem>
-                      <SelectItem value="SUBTOTAL" className="text-xs">
-                        Regra de Subtotal
+                      <SelectItem value="REGRA" className="text-xs">
+                        Regra
                       </SelectItem>
-                      <SelectItem value="CONFIG_CAPTURA" className="text-xs">
-                        Configuração Captura
+                      <SelectItem value="CAPTURA" className="text-xs">
+                        Captura
                       </SelectItem>
                     </SelectContent>
                   </Select>
@@ -471,39 +563,64 @@ export const StockHistoryParametrizacaoPage: React.FC = () => {
 
               <div>
                 <Label
-                  htmlFor="param-chave"
+                  htmlFor="param-codigo"
                   className="text-xs font-semibold text-slate-700 block mb-1"
                 >
-                  Chave Identificadora *
+                  Código Identificador *
                 </Label>
                 <Input
-                  id="param-chave"
-                  value={editingParam.chave || ''}
-                  onChange={(e) => setEditingParam({ ...editingParam, chave: e.target.value })}
+                  id="param-codigo"
+                  value={editingParam.codigo || ''}
+                  onChange={(e) => setEditingParam({ ...editingParam, codigo: e.target.value })}
                   placeholder="Ex: CIAFAL_MP_L1"
                   className="text-xs h-8 bg-white font-mono"
+                  autoComplete="off"
                   required
                 />
               </div>
 
               <div>
                 <Label
-                  htmlFor="param-desc"
+                  htmlFor="param-nome"
                   className="text-xs font-semibold text-slate-700 block mb-1"
                 >
-                  Descrição / Rótulo de Exibição *
+                  Nome / Rótulo de Exibição *
                 </Label>
                 <Input
-                  id="param-desc"
-                  value={editingParam.descricao || ''}
-                  onChange={(e) => setEditingParam({ ...editingParam, descricao: e.target.value })}
+                  id="param-nome"
+                  value={editingParam.nome || ''}
+                  onChange={(e) => setEditingParam({ ...editingParam, nome: e.target.value })}
                   placeholder="Ex: Matéria-prima L1"
                   className="text-xs h-8 bg-white"
+                  autoComplete="off"
                   required
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <Label
+                    htmlFor="param-min"
+                    className="text-xs font-semibold text-slate-700 block mb-1"
+                  >
+                    Estoque Mínimo (t)
+                  </Label>
+                  <Input
+                    id="param-min"
+                    type="number"
+                    step="0.001"
+                    inputMode="decimal"
+                    value={editingParam.estoque_minimo_t ?? 0}
+                    onChange={(e) =>
+                      setEditingParam({
+                        ...editingParam,
+                        estoque_minimo_t: parseFloat(e.target.value) || 0,
+                      })
+                    }
+                    className="text-xs h-8 bg-white font-mono"
+                  />
+                </div>
+
                 <div>
                   <Label
                     htmlFor="param-ideal"
@@ -515,7 +632,8 @@ export const StockHistoryParametrizacaoPage: React.FC = () => {
                     id="param-ideal"
                     type="number"
                     step="0.001"
-                    value={editingParam.estoque_ideal_t || 0}
+                    inputMode="decimal"
+                    value={editingParam.estoque_ideal_t ?? 0}
                     onChange={(e) =>
                       setEditingParam({
                         ...editingParam,
@@ -528,6 +646,31 @@ export const StockHistoryParametrizacaoPage: React.FC = () => {
 
                 <div>
                   <Label
+                    htmlFor="param-max"
+                    className="text-xs font-semibold text-slate-700 block mb-1"
+                  >
+                    Estoque Máximo (t)
+                  </Label>
+                  <Input
+                    id="param-max"
+                    type="number"
+                    step="0.001"
+                    inputMode="decimal"
+                    value={editingParam.estoque_maximo_t ?? 0}
+                    onChange={(e) =>
+                      setEditingParam({
+                        ...editingParam,
+                        estoque_maximo_t: parseFloat(e.target.value) || 0,
+                      })
+                    }
+                    className="text-xs h-8 bg-white font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 items-end">
+                <div>
+                  <Label
                     htmlFor="param-ordem"
                     className="text-xs font-semibold text-slate-700 block mb-1"
                   >
@@ -536,12 +679,26 @@ export const StockHistoryParametrizacaoPage: React.FC = () => {
                   <Input
                     id="param-ordem"
                     type="number"
-                    value={editingParam.ordem || 1}
+                    inputMode="numeric"
+                    value={editingParam.ordem ?? 1}
                     onChange={(e) =>
                       setEditingParam({ ...editingParam, ordem: parseInt(e.target.value, 10) || 1 })
                     }
                     className="text-xs h-8 bg-white font-mono"
                   />
+                </div>
+
+                <div className="flex items-center gap-2 pb-1.5">
+                  <Checkbox
+                    id="param-ativo"
+                    checked={editingParam.ativo ?? true}
+                    onCheckedChange={(checked) =>
+                      setEditingParam({ ...editingParam, ativo: checked === true })
+                    }
+                  />
+                  <Label htmlFor="param-ativo" className="text-xs font-semibold text-slate-700">
+                    Parâmetro ativo
+                  </Label>
                 </div>
               </div>
 
