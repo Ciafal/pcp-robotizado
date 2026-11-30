@@ -13,6 +13,35 @@ const ProgramacaoParadaPage = lazyWithRetry(
   () => import('@/pages/ProgramacaoParadaPage'),
   'ProgramacaoParadaPage',
 )
+// Módulo Histórico Estoque (PCP Robotizado)
+const StockHistoryConsultaPage = lazyWithRetry(
+  () =>
+    import('@/pages/pcp/StockHistoryConsultaPage').then((m) => ({
+      default: m.StockHistoryConsultaPage || m.default,
+    })),
+  'StockHistoryConsultaPage',
+)
+const StockHistoryEvolucaoPage = lazyWithRetry(
+  () =>
+    import('@/pages/pcp/StockHistoryEvolucaoPage').then((m) => ({
+      default: m.StockHistoryEvolucaoPage || m.default,
+    })),
+  'StockHistoryEvolucaoPage',
+)
+const StockHistoryAiPage = lazyWithRetry(
+  () =>
+    import('@/pages/pcp/StockHistoryAiPage').then((m) => ({
+      default: m.StockHistoryAiPage || m.default,
+    })),
+  'StockHistoryAiPage',
+)
+const StockHistoryParametrizacaoPage = lazyWithRetry(
+  () =>
+    import('@/pages/pcp/StockHistoryParametrizacaoPage').then((m) => ({
+      default: m.StockHistoryParametrizacaoPage || m.default,
+    })),
+  'StockHistoryParametrizacaoPage',
+)
 
 // Loading Fallback visual discreto
 const ModuleFallback = () => (
@@ -1338,6 +1367,39 @@ export const App: React.FC = () => {
                       element={<Navigate to="/pcp/estoques" replace />}
                     />
                     <Route path="/estoque" element={<Navigate to="/pcp/estoques" replace />} />
+                    {/* Módulo Histórico Estoque (PCP Robotizado) */}
+                    <Route
+                      path="/pcp/historico-estoque/consulta"
+                      element={
+                        <PermissionGuard permission="pcp.stock_history.view">
+                          <StockHistoryConsultaPage />
+                        </PermissionGuard>
+                      }
+                    />
+                    <Route
+                      path="/pcp/historico-estoque/evolucao"
+                      element={
+                        <PermissionGuard permission="pcp.stock_history.view">
+                          <StockHistoryEvolucaoPage />
+                        </PermissionGuard>
+                      }
+                    />
+                    <Route
+                      path="/pcp/historico-estoque/ia"
+                      element={
+                        <PermissionGuard permission="pcp.stock_history.ia">
+                          <StockHistoryAiPage />
+                        </PermissionGuard>
+                      }
+                    />
+                    <Route
+                      path="/pcp/historico-estoque/parametrizacao"
+                      element={
+                        <PermissionGuard permission="pcp.stock_history.params">
+                          <StockHistoryParametrizacaoPage />
+                        </PermissionGuard>
+                      }
+                    />
                     {/* 2. Central de Sequenciamento como Rota Pai com Nested Routes */}
                     <Route
                       path="/pcp/sequenciamento"
