@@ -70,6 +70,9 @@ export interface FurnaceChargingTypeFormData {
   mp_principal_description?: string
   mp_secundaria_code?: string
   mp_secundaria_description?: string
+  proporcao?: string
+  min_weight_t?: number
+  max_weight_t?: number
   status?: string
   active?: boolean
 }

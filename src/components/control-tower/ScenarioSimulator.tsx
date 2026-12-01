@@ -127,7 +127,8 @@ export const ScenarioSimulator: React.FC = () => {
 
   const scenarioBadge = (sc: OptimizationScenarioEntity) => {
     if (sc.is_baseline) return 'ciafal-badge ciafal-badge--warning'
-    if (sc.status === 'DRAFT' || sc.status === 'SIMULADO') return 'ciafal-badge ciafal-badge--info'
+    if ((sc.status as string) === 'DRAFT' || (sc.status as string) === 'SIMULADO')
+      return 'ciafal-badge ciafal-badge--info'
     return 'ciafal-badge ciafal-badge--neutral'
   }
 

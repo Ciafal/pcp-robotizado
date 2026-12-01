@@ -17,28 +17,28 @@ const ProgramacaoParadaPage = lazyWithRetry(
 const StockHistoryConsultaPage = lazyWithRetry(
   () =>
     import('@/pages/pcp/StockHistoryConsultaPage').then((m) => ({
-      default: m.StockHistoryConsultaPage || m.default,
+      default: m.StockHistoryConsultaPage,
     })),
   'StockHistoryConsultaPage',
 )
 const StockHistoryEvolucaoPage = lazyWithRetry(
   () =>
     import('@/pages/pcp/StockHistoryEvolucaoPage').then((m) => ({
-      default: m.StockHistoryEvolucaoPage || m.default,
+      default: m.StockHistoryEvolucaoPage,
     })),
   'StockHistoryEvolucaoPage',
 )
 const StockHistoryAiPage = lazyWithRetry(
   () =>
     import('@/pages/pcp/StockHistoryAiPage').then((m) => ({
-      default: m.StockHistoryAiPage || m.default,
+      default: m.StockHistoryAiPage,
     })),
   'StockHistoryAiPage',
 )
 const StockHistoryParametrizacaoPage = lazyWithRetry(
   () =>
     import('@/pages/pcp/StockHistoryParametrizacaoPage').then((m) => ({
-      default: m.StockHistoryParametrizacaoPage || m.default,
+      default: m.StockHistoryParametrizacaoPage,
     })),
   'StockHistoryParametrizacaoPage',
 )
