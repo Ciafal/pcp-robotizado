@@ -123,6 +123,7 @@ export function formatDatePtBr(value?: string | null): string {
   if (Number.isNaN(d.getTime())) return value
   const dd = String(d.getDate()).padStart(2, '0')
   const mm = String(d.getMonth() + 1).padStart(2, '0')
+  const yyyy = d.getFullYear()
   return `${dd}/${mm}/${yyyy}`
 }
 
@@ -545,7 +546,9 @@ export function montarAlertas(
   for (const r of resultados) {
     if (r.status === 'SEM_DADOS') continue // falha nunca gera alerta de pendência
     if (r.topicId === 'COGI' && r.count > 0) {
-      const maisAntiga = [...r.registros].sort((a, b) => b.tempoAbertoHoras - a.tempoAbertoHoras)[0]
+      const maisAntiga = [...r.registros].sort(
+        (a, b) => (b as any).tempoAbertoHoras - (a as any).tempoAbertoHoras,
+      )[0]
       const centros = Array.from(new Set(r.registros.map((x: any) => x.centro).filter(Boolean)))
       alertas.push({
         topicId: 'COGI',
@@ -553,12 +556,14 @@ export function montarAlertas(
         criticalidade: 'CRITICO',
         quantidade: r.count,
         centroAfetado: centros.join(', '),
-        ordemMaisAntiga: maisAntiga?.ordem || '',
+        ordemMaisAntiga: (maisAntiga as any)?.ordem || '',
         parametroAusente: false,
       })
     }
     if (r.topicId === 'CO1P' && r.count > 0) {
-      const maisAntiga = [...r.registros].sort((a, b) => b.tempoAbertoHoras - a.tempoAbertoHoras)[0]
+      const maisAntiga = [...r.registros].sort(
+        (a, b) => (b as any).tempoAbertoHoras - (a as any).tempoAbertoHoras,
+      )[0]
       const centros = Array.from(new Set(r.registros.map((x: any) => x.centro).filter(Boolean)))
       alertas.push({
         topicId: 'CO1P',
@@ -566,7 +571,7 @@ export function montarAlertas(
         criticalidade: 'CRITICO',
         quantidade: r.count,
         centroAfetado: centros.join(', '),
-        ordemMaisAntiga: maisAntiga?.ordem || '',
+        ordemMaisAntiga: (maisAntiga as any)?.ordem || '',
         parametroAusente: false,
       })
     }
