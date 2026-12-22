@@ -22,6 +22,7 @@ export interface PcpReworkItemRecord {
   rework_reason: string
   rework_notes: string
   rework_operation: string
+  rework_cost?: number | string
   status: string
   created: string
 }
