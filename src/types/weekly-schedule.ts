@@ -299,6 +299,12 @@ export interface WeeklyScheduleItem {
     // Seção "2 — Dados do Retrabalho" (material final e responsáveis)
     final_material_code?: string
     final_material_description?: string
+    rework_final_quantity?: number
+    rework_final_unit?: string
+    rework_work_center?: string
+    rework_work_center_name?: string
+    rework_cost?: number
+    rework_routing?: string
     final_material_label?: string
     final_material_gauge?: string
     final_material_family?: string
