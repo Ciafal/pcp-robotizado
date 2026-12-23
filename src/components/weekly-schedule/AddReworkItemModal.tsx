@@ -34,6 +34,7 @@ import {
   ReworkStockOrigin,
 } from '../../services/pcp-rework-service'
 import { ReworkSummaryCard } from './ReworkSummaryCard'
+import { MaterialSelector } from '../common/MaterialSelector'
 import { LocalErrorBoundary } from '../common/LocalErrorBoundary'
 
 export interface SelectedLotReworkConfig {
@@ -43,7 +44,45 @@ export interface SelectedLotReworkConfig {
   rework_reason: string
   rework_operation: string
   rework_notes: string
+  // Seção "2 — Dados do Retrabalho"
+  final_material_code?: string
+  final_material_description?: string
+  source_material_code?: string
+  source_lot_number?: string
+  work_center?: string
+  entry_quantity?: number
+  entry_date?: string
   error?: string
+}
+
+export interface ReworkSectionData {
+  final_material_code: string
+  final_material_description: string
+  source_material_code: string
+  source_lot_number: string
+  work_center: string
+  quantity: string
+  entry_date: string
+}
+
+export const emptyReworkSectionData: ReworkSectionData = {
+  final_material_code: '',
+  final_material_description: '',
+  source_material_code: '',
+  source_lot_number: '',
+  work_center: '',
+  quantity: '',
+  entry_date: '',
+}
+
+// Converte número em formato pt-BR (ex.: "1.250,75") para Number
+export const parsePtBrNumber = (raw: string): number | null => {
+  const trimmed = (raw || '').trim()
+  if (!trimmed) return null
+  const normalized = trimmed.replace(/\s/g, '').replace(/\./g, '').replace(',', '.')
+  if (!/^-?\d+(\.\d+)?$/.test(normalized)) return null
+  const n = Number(normalized)
+  return Number.isFinite(n) ? n : null
 }
 
 export interface AddReworkItemModalProps {
@@ -56,6 +95,9 @@ export interface AddReworkItemModalProps {
   lineName?: string
   targetDayKey?: string
   targetShiftCode?: string
+  /** Linhas já carregadas na página — populam o campo "Centro de trabalho"
+   *  (a collection work_centers está vazia no live, não contar com ela). */
+  workCenterOptions?: Array<{ code: string; name?: string }>
 }
 
 export function AddReworkItemModal({
@@ -66,6 +108,7 @@ export function AddReworkItemModal({
   plantCode = '1010',
   lineCode = 'RETRAB-01',
   lineName = 'Centro de Retrabalho',
+  workCenterOptions,
 }: AddReworkItemModalProps) {
   // Filtros Etapa 1
   const [stockOriginType, setStockOriginType] = useState<'TODOS' | 'SEMIACABADO' | 'ACABADO'>(
@@ -95,6 +138,13 @@ export function AddReworkItemModal({
   // Diálogo de cancelamento com dados preenchidos
   const [showCancelConfirm, setShowCancelConfirm] = useState(false)
 
+  // Estado da seção "2 — Dados do Retrabalho"
+  const [reworkSection, setReworkSection] = useState<ReworkSectionData>({
+    ...emptyReworkSectionData,
+  })
+  const [reworkSectionErrors, setReworkSectionErrors] = useState<Record<string, string>>({})
+  const [reworkSectionTouched, setReworkSectionTouched] = useState(false)
+
   // Carregar motivos e operações ao abrir o modal
   useEffect(() => {
     if (!open) {
@@ -105,6 +155,11 @@ export function AddReworkItemModal({
       setShowCancelConfirm(false)
       return
     }
+
+    // Seção "2 — Dados do Retrabalho" inicia limpa a cada abertura do popup
+    setReworkSection({ ...emptyReworkSectionData })
+    setReworkSectionErrors({})
+    setReworkSectionTouched(false)
 
     async function loadAuxiliaryData() {
       try {
@@ -201,9 +256,56 @@ export function AddReworkItemModal({
   // Lista de lotes selecionados em array
   const selectedList = useMemo(() => Object.values(selectedLots), [selectedLots])
 
+  // Atualiza um campo da seção "2 — Dados do Retrabalho"
+  const handleUpdateReworkSection = (field: keyof ReworkSectionData, value: string) => {
+    setReworkSection((prev) => ({ ...prev, [field]: value }))
+    if (reworkSectionTouched) {
+      setReworkSectionErrors((prev) => {
+        const next = { ...prev }
+        if (value && value.trim()) delete next[field]
+        else next[field] = 'Campo obrigatório.'
+        return next
+      })
+    }
+  }
+
+  // Validação da seção "2 — Dados do Retrabalho" (em pt-BR, campo a campo)
+  const reworkSectionFieldErrors = useMemo(() => {
+    const errors: Record<string, string> = {}
+    if (!reworkSection.final_material_code || !reworkSection.final_material_code.trim()) {
+      errors.final_material_code =
+        'Material Final é obrigatório — selecione um material do catálogo SAP.'
+    }
+    if (!reworkSection.source_material_code || !reworkSection.source_material_code.trim()) {
+      errors.source_material_code = 'Código do material de origem é obrigatório.'
+    }
+    if (!reworkSection.source_lot_number || !reworkSection.source_lot_number.trim()) {
+      errors.source_lot_number = 'Lote de origem é obrigatório.'
+    }
+    if (!reworkSection.work_center || !reworkSection.work_center.trim()) {
+      errors.work_center = 'Centro de trabalho é obrigatório.'
+    }
+    const qty = parsePtBrNumber(reworkSection.quantity)
+    if (reworkSection.quantity && qty === null) {
+      errors.quantity = 'Quantidade inválida — use o formato brasileiro (ex.: 1.250,75).'
+    } else if (qty === null || qty <= 0) {
+      errors.quantity = 'Quantidade é obrigatória e deve ser maior que zero.'
+    }
+    if (!reworkSection.entry_date || !reworkSection.entry_date.trim()) {
+      errors.entry_date = 'Data de entrada é obrigatória.'
+    }
+    return errors
+  }, [reworkSection])
+
+  const isReworkSectionValid = useMemo(
+    () => Object.keys(reworkSectionFieldErrors).length === 0,
+    [reworkSectionFieldErrors],
+  )
+
   // Validação global antes do submit
   const isFormValid = useMemo(() => {
     if (selectedList.length === 0) return false
+    if (!isReworkSectionValid) return false
     for (const lot of selectedList) {
       if (lot.error) return false
       if (!lot.rework_quantity || lot.rework_quantity <= 0) return false
@@ -213,12 +315,13 @@ export function AddReworkItemModal({
       if (!lot.item.storage_location || !lot.item.storage_location.trim()) return false
     }
     return true
-  }, [selectedList])
+  }, [selectedList, isReworkSectionValid])
 
   // Verificação de dados preenchidos para confirmação de cancelamento
   const hasUnsavedChanges = useMemo(() => {
-    return selectedList.length > 0
-  }, [selectedList])
+    const sectionFilled = Object.values(reworkSection).some((v) => v && String(v).trim())
+    return selectedList.length > 0 || sectionFilled
+  }, [selectedList, reworkSection])
 
   const handleRequestClose = () => {
     if (hasUnsavedChanges) {
@@ -230,7 +333,18 @@ export function AddReworkItemModal({
 
   // Submissão com revalidação de backend
   const handleSubmit = async () => {
-    if (!isFormValid || selectedList.length === 0 || isSubmitting) return
+    // Bloqueia salvamento com qualquer campo da seção 2 faltando (validação pt-BR)
+    setReworkSectionTouched(true)
+    if (!isReworkSectionValid || !isFormValid || selectedList.length === 0 || isSubmitting) {
+      if (!isReworkSectionValid) {
+        setReworkSectionErrors({ ...reworkSectionFieldErrors })
+        setValidationError(
+          'Não foi possível salvar: preencha todos os campos da seção "2 — Dados do Retrabalho" — ' +
+            Object.values(reworkSectionFieldErrors).join(' '),
+        )
+      }
+      return
+    }
 
     setIsSubmitting(true)
     setValidationError(null)
@@ -286,8 +400,18 @@ export function AddReworkItemModal({
         })
       }
 
-      // 4. Notificar pai e fechar
-      await onAddReworkItems(selectedList)
+      // 4. Notificar pai e fechar — anexa os dados da seção 2 a cada lote configurado
+      const configuredWithSection: SelectedLotReworkConfig[] = selectedList.map((cfg) => ({
+        ...cfg,
+        final_material_code: reworkSection.final_material_code,
+        final_material_description: reworkSection.final_material_description,
+        source_material_code: reworkSection.source_material_code,
+        source_lot_number: reworkSection.source_lot_number,
+        work_center: reworkSection.work_center,
+        entry_quantity: parsePtBrNumber(reworkSection.quantity) ?? undefined,
+        entry_date: reworkSection.entry_date,
+      }))
+      await onAddReworkItems(configuredWithSection)
 
       const successTxt =
         selectedList.length === 1
@@ -605,6 +729,189 @@ export function AddReworkItemModal({
                 <span className="text-[11px] text-amber-700 font-medium">
                   Múltiplos lotes permitidos com rastreabilidade individual (sem consolidação).
                 </span>
+              </div>
+            </div>
+
+            {/* SEÇÃO "2 — DADOS DO RETRABALHO" (SOLICITADA PELO USUÁRIO) */}
+            <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-2xs space-y-3">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                <div className="flex items-center gap-2">
+                  <span className="w-6 h-6 rounded bg-[#004C97] text-white flex items-center justify-center text-xs font-bold">
+                    2
+                  </span>
+                  <h3 className="font-bold text-sm text-slate-900">2 — Dados do Retrabalho</h3>
+                </div>
+                <span className="text-xs text-slate-500">Todos os campos são obrigatórios</span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {/* 1. Material Final — via MaterialSelector (busca SAP), sem texto livre */}
+                <div>
+                  <Label
+                    htmlFor="rework-final-material"
+                    className="text-[11px] font-bold text-slate-700"
+                  >
+                    Material Final*
+                  </Label>
+                  <MaterialSelector
+                    value={reworkSection.final_material_code}
+                    onChange={(code, mat) => {
+                      setReworkSection((prev) => ({
+                        ...prev,
+                        final_material_code: code || '',
+                        final_material_description: mat?.name || '',
+                      }))
+                      setReworkSectionErrors((prev) => {
+                        const next = { ...prev }
+                        if (code && code.trim()) delete next.final_material_code
+                        else
+                          next.final_material_code =
+                            'Material Final é obrigatório — selecione um material do catálogo SAP.'
+                        return next
+                      })
+                    }}
+                    placeholder="Buscar material final no catálogo SAP..."
+                    className={
+                      reworkSectionErrors.final_material_code ? 'border-red-500' : undefined
+                    }
+                  />
+                  {reworkSectionErrors.final_material_code && (
+                    <p className="text-[10px] text-red-600 mt-1 font-semibold" role="alert">
+                      {reworkSectionErrors.final_material_code}
+                    </p>
+                  )}
+                </div>
+
+                {/* 2. Código do material de origem */}
+                <div>
+                  <Label
+                    htmlFor="rework-source-material"
+                    className="text-[11px] font-bold text-slate-700"
+                  >
+                    Código do material de origem*
+                  </Label>
+                  <Input
+                    id="rework-source-material"
+                    type="text"
+                    autoComplete="off"
+                    placeholder="Ex.: 10123456"
+                    value={reworkSection.source_material_code}
+                    onChange={(e) =>
+                      handleUpdateReworkSection('source_material_code', e.target.value)
+                    }
+                    className={`h-8 text-xs bg-white ${reworkSectionErrors.source_material_code ? 'border-red-500 bg-red-50' : ''}`}
+                  />
+                  {reworkSectionErrors.source_material_code && (
+                    <p className="text-[10px] text-red-600 mt-1 font-semibold" role="alert">
+                      {reworkSectionErrors.source_material_code}
+                    </p>
+                  )}
+                </div>
+
+                {/* 3. Lote de origem */}
+                <div>
+                  <Label
+                    htmlFor="rework-source-lot"
+                    className="text-[11px] font-bold text-slate-700"
+                  >
+                    Lote de origem*
+                  </Label>
+                  <Input
+                    id="rework-source-lot"
+                    type="text"
+                    autoComplete="off"
+                    placeholder="Ex.: LOTE-2026-001"
+                    value={reworkSection.source_lot_number}
+                    onChange={(e) => handleUpdateReworkSection('source_lot_number', e.target.value)}
+                    className={`h-8 text-xs bg-white ${reworkSectionErrors.source_lot_number ? 'border-red-500 bg-red-50' : ''}`}
+                  />
+                  {reworkSectionErrors.source_lot_number && (
+                    <p className="text-[10px] text-red-600 mt-1 font-semibold" role="alert">
+                      {reworkSectionErrors.source_lot_number}
+                    </p>
+                  )}
+                </div>
+
+                {/* 4. Centro de trabalho — linhas carregadas na página (work_centers está vazia) */}
+                <div>
+                  <Label
+                    htmlFor="rework-work-center"
+                    className="text-[11px] font-bold text-slate-700"
+                  >
+                    Centro de trabalho*
+                  </Label>
+                  <Select
+                    value={reworkSection.work_center}
+                    onValueChange={(val) => handleUpdateReworkSection('work_center', val)}
+                  >
+                    <SelectTrigger id="rework-work-center" className="h-8 text-xs bg-white">
+                      <SelectValue placeholder="Selecione o centro de trabalho..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(workCenterOptions && workCenterOptions.length > 0
+                        ? workCenterOptions
+                        : [{ code: lineCode, name: lineName }]
+                      ).map((opt) => (
+                        <SelectItem key={opt.code} value={opt.code}>
+                          {opt.name ? `${opt.code} — ${opt.name}` : opt.code}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {reworkSectionErrors.work_center && (
+                    <p className="text-[10px] text-red-600 mt-1 font-semibold" role="alert">
+                      {reworkSectionErrors.work_center}
+                    </p>
+                  )}
+                </div>
+
+                {/* 5. Quantidade — aceita vírgula decimal (padrão pt-BR, ex.: 1.250,75) */}
+                <div>
+                  <Label
+                    htmlFor="rework-entry-quantity"
+                    className="text-[11px] font-bold text-slate-700"
+                  >
+                    Quantidade*
+                  </Label>
+                  <Input
+                    id="rework-entry-quantity"
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    placeholder="Ex.: 1.250,75"
+                    value={reworkSection.quantity}
+                    onChange={(e) => handleUpdateReworkSection('quantity', e.target.value)}
+                    className={`h-8 text-xs bg-white ${reworkSectionErrors.quantity ? 'border-red-500 bg-red-50' : ''}`}
+                  />
+                  {reworkSectionErrors.quantity && (
+                    <p className="text-[10px] text-red-600 mt-1 font-semibold" role="alert">
+                      {reworkSectionErrors.quantity}
+                    </p>
+                  )}
+                </div>
+
+                {/* 6. Data de entrada */}
+                <div>
+                  <Label
+                    htmlFor="rework-entry-date"
+                    className="text-[11px] font-bold text-slate-700"
+                  >
+                    Data de entrada*
+                  </Label>
+                  <Input
+                    id="rework-entry-date"
+                    type="date"
+                    autoComplete="off"
+                    value={reworkSection.entry_date}
+                    onChange={(e) => handleUpdateReworkSection('entry_date', e.target.value)}
+                    className={`h-8 text-xs bg-white ${reworkSectionErrors.entry_date ? 'border-red-500 bg-red-50' : ''}`}
+                  />
+                  {reworkSectionErrors.entry_date && (
+                    <p className="text-[10px] text-red-600 mt-1 font-semibold" role="alert">
+                      {reworkSectionErrors.entry_date}
+                    </p>
+                  )}
+                </div>
               </div>
             </div>
 
