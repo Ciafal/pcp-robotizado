@@ -96,6 +96,8 @@ import {
   SelectedLotReworkConfig,
 } from '@/components/weekly-schedule/AddReworkItemModal'
 import { PcpReworkService } from '@/services/pcp-rework-service'
+import { ReworkItemsList } from '@/components/weekly-schedule/ReworkItemsList'
+import { ReworkLotCostSummary } from '@/components/weekly-schedule/ReworkLotCostSummary'
 import { WeeklyScheduleModalErrorBoundary } from '@/components/weekly-schedule/WeeklyScheduleModalErrorBoundary'
 import { LocalErrorBoundary } from '@/components/common/LocalErrorBoundary'
 import { DerivedProgrammingModal } from '@/components/weekly-schedule/DerivedProgrammingModal'
@@ -1663,6 +1665,10 @@ export const WeeklyScheduleOperationalPage: React.FC = () => {
       .replace(/[\u0300-\u036f]/g, '')
     return normalized === 'retrabalho' || selectedProgrammingType === 'REWORK'
   }, [selectedProgrammingType])
+
+  // Fluxo de Retrabalho: lote selecionado + chave de recarga da lista/resumo de custos
+  const [reworkRefreshKey, setReworkRefreshKey] = useState(0)
+  const selectedReworkLotNumber = selectedScheduleItem?.rework_batch ?? null
 
   // Centralização com null-guard da abertura do modal de inserção de produto/atividade
   const handleOpenAddModal = (
@@ -5102,18 +5108,41 @@ export const WeeklyScheduleOperationalPage: React.FC = () => {
           </div>
 
           {/* Coluna 3: PAINEL DIREITO FIXO (REQUISITO 15) SEM MODAL */}
-          <SelectedItemDetailPanel
-            item={selectedScheduleItem}
-            sequenceIndex={selectedIndex !== -1 ? selectedIndex + 1 : 2}
-            previousItem={previousItem}
-            nextItem={nextItem}
-            sequenceScore={sequenceScore}
-            onAiAnalyze={handleAiAnalysis}
-            onOpenSetupDetail={(item) => {
-              setSelectedSetupItem(item)
-              setIsSetupDetailModalOpen(true)
-            }}
-          />
+          <div className="w-full xl:w-[340px] shrink-0 space-y-2.5">
+            <SelectedItemDetailPanel
+              item={selectedScheduleItem}
+              sequenceIndex={selectedIndex !== -1 ? selectedIndex + 1 : 2}
+              previousItem={previousItem}
+              nextItem={nextItem}
+              sequenceScore={sequenceScore}
+              onAiAnalyze={handleAiAnalysis}
+              onOpenSetupDetail={(item) => {
+                setSelectedSetupItem(item)
+                setIsSetupDetailModalOpen(true)
+              }}
+            />
+            {isReworkProgrammingType && (
+              <div className="space-y-2.5">
+                <ReworkItemsList
+                  lotNumber={selectedReworkLotNumber}
+                  refreshKey={reworkRefreshKey}
+                />
+                <ReworkLotCostSummary
+                  lotNumber={selectedReworkLotNumber}
+                  refreshKey={reworkRefreshKey}
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setReworkRefreshKey((k) => k + 1)}
+                  className="h-7 text-[11px] font-bold text-slate-700 border-slate-300 hover:bg-slate-100"
+                  aria-label="Atualizar dados do lote de retrabalho"
+                >
+                  Atualizar
+                </Button>
+              </div>
+            )}
+          </div>
         </div>
       )}
 

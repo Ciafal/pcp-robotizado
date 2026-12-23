@@ -101,6 +101,7 @@ export const ReworkItemsList: React.FC<ReworkItemsListProps> = ({ lotNumber, ref
           rework_reason: r.rework_reason || '',
           rework_notes: r.rework_notes || '',
           rework_operation: r.rework_operation || '',
+          rework_cost: r.rework_cost,
           status: r.status || 'PENDENTE',
           created: r.created,
         })),

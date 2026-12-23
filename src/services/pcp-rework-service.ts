@@ -582,6 +582,7 @@ export class PcpReworkService {
       rework_notes?: string
       rework_operation: string
       stock_reference_id?: string
+      rework_cost?: number
     }>
     userName?: string
     userEmail?: string
@@ -617,6 +618,7 @@ export class PcpReworkService {
           user_email: uEmail,
           version_number: params.versionNumber || 1,
           stock_reference_id: item.stock_reference_id || '',
+          rework_cost: item.rework_cost ?? 0,
           audit_payload: {
             event: 'CRIACAO_RETRABALHO_PROGRAMACAO',
             created_at: new Date().toISOString(),

@@ -1,6 +1,20 @@
+/**
+ * Resumo de Custos do Lote de Retrabalho — COM FILTROS.
+ * Lê ao vivo da collection `pcp_rework_items` filtrando pelo lote selecionado.
+ * Filtros: por material (combobox) e por período (data inicial / final, dd/mm/aaaa).
+ * Os filtros afetam total, quantidade e breakdown por material — recalculados ao vivo.
+ * Sem mock, sem dados fictícios: estado vazio real quando não há registros.
+ */
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { pb } from '../../lib/pocketbase/client'
-import { AlertTriangle, Coins, Layers, Package, RefreshCw } from 'lucide-react'
+import { AlertTriangle, Coins, Filter, Layers, Package, RefreshCw, X } from 'lucide-react'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 
 export interface PcpReworkItemRecord {
   id: string
@@ -55,6 +69,14 @@ const formatDateTime = (value: string): string => {
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+/** Converte uma data do input (yyyy-mm-dd) para timestamps de início/fim do dia. */
+const dayRange = (dateStr: string): { start: number; end: number } => {
+  const [y, m, d] = dateStr.split('-').map(Number)
+  const start = new Date(y, m - 1, d, 0, 0, 0, 0).getTime()
+  const end = new Date(y, m - 1, d, 23, 59, 59, 999).getTime()
+  return { start, end }
+}
+
 const toNumber = (value: unknown): number | null => {
   if (value === undefined || value === null || value === '') return null
   const n = typeof value === 'string' ? Number(value.replace(',', '.')) : Number(value)
@@ -69,6 +91,11 @@ export const ReworkLotCostSummary: React.FC<ReworkLotCostSummaryProps> = ({
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null)
+
+  // Filtros (afetam apenas a exibição, não a consulta bruta — que fica presa ao lote)
+  const [materialFilter, setMaterialFilter] = useState<string>('ALL')
+  const [dateFrom, setDateFrom] = useState<string>('')
+  const [dateTo, setDateTo] = useState<string>('')
 
   const loadItems = useCallback(async () => {
     if (!lotNumber) {
@@ -115,12 +142,40 @@ export const ReworkLotCostSummary: React.FC<ReworkLotCostSummaryProps> = ({
     loadItems()
   }, [loadItems, refreshKey])
 
+  // Troca de lote: mantém os filtros (critério 3) — nenhum reset aqui.
+
+  const availableMaterials = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const it of records) {
+      const code = it.material_code || '(sem material)'
+      if (!map.has(code)) map.set(code, it.material_description || '')
+    }
+    return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]))
+  }, [records])
+
+  const filteredRecords = useMemo(() => {
+    const fromTs = dateFrom ? dayRange(dateFrom).start : null
+    const toTs = dateTo ? dayRange(dateTo).end : null
+    return records.filter((it) => {
+      if (materialFilter !== 'ALL' && (it.material_code || '(sem material)') !== materialFilter) {
+        return false
+      }
+      if (fromTs !== null || toTs !== null) {
+        const t = new Date(it.created).getTime()
+        if (Number.isNaN(t)) return false
+        if (fromTs !== null && t < fromTs) return false
+        if (toTs !== null && t > toTs) return false
+      }
+      return true
+    })
+  }, [records, materialFilter, dateFrom, dateTo])
+
   const totals = useMemo(() => {
     let totalCost = 0
     let totalQty = 0
     const byMaterial = new Map<string, MaterialBreakdown>()
 
-    for (const it of records) {
+    for (const it of filteredRecords) {
       const cost = toNumber(it.rework_cost)
       const qty = Number(it.rework_quantity) || 0
       totalCost += cost ?? 0
@@ -154,11 +209,18 @@ export const ReworkLotCostSummary: React.FC<ReworkLotCostSummaryProps> = ({
     return {
       totalCost,
       totalQty,
-      itemCount: records.length,
+      itemCount: filteredRecords.length,
       breakdown: Array.from(byMaterial.values()).sort((a, b) => b.cost - a.cost),
       hasAnyCostData: Array.from(byMaterial.values()).some((b) => b.hasCostData),
     }
-  }, [records])
+  }, [filteredRecords])
+
+  const hasActiveFilters = materialFilter !== 'ALL' || dateFrom !== '' || dateTo !== ''
+  const clearFilters = () => {
+    setMaterialFilter('ALL')
+    setDateFrom('')
+    setDateTo('')
+  }
 
   // Nenhum lote selecionado
   if (!lotNumber) {
@@ -209,6 +271,92 @@ export const ReworkLotCostSummary: React.FC<ReworkLotCostSummaryProps> = ({
         </div>
       </div>
 
+      {/* Filtros: material e período */}
+      <div
+        className="flex flex-wrap items-end gap-3 px-4 py-3 border-b border-slate-200 bg-slate-50/60"
+        data-testid="rework-cost-filters"
+      >
+        <div className="flex items-center gap-1.5 text-slate-600 self-center">
+          <Filter className="w-3.5 h-3.5" />
+          <span className="text-[10px] font-black uppercase tracking-wide">Filtros</span>
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <label
+            htmlFor="rework-cost-material-filter"
+            className="text-[10px] font-bold uppercase text-slate-500"
+          >
+            Material
+          </label>
+          <Select value={materialFilter} onValueChange={setMaterialFilter}>
+            <SelectTrigger
+              id="rework-cost-material-filter"
+              className="h-8 w-[220px] text-xs bg-white"
+            >
+              <SelectValue placeholder="Todos os materiais" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">Todos os materiais</SelectItem>
+              {availableMaterials.map(([code, desc]) => (
+                <SelectItem key={code} value={code}>
+                  {desc ? `${code} — ${desc}` : code}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <label
+            htmlFor="rework-cost-date-from"
+            className="text-[10px] font-bold uppercase text-slate-500"
+          >
+            Período — de
+          </label>
+          <input
+            id="rework-cost-date-from"
+            type="date"
+            value={dateFrom}
+            onChange={(e) => setDateFrom(e.target.value)}
+            className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500"
+          />
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <label
+            htmlFor="rework-cost-date-to"
+            className="text-[10px] font-bold uppercase text-slate-500"
+          >
+            até
+          </label>
+          <input
+            id="rework-cost-date-to"
+            type="date"
+            value={dateTo}
+            onChange={(e) => setDateTo(e.target.value)}
+            className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500"
+          />
+        </div>
+
+        {hasActiveFilters && (
+          <button
+            type="button"
+            onClick={clearFilters}
+            aria-label="Limpar filtros do resumo de custos"
+            className="inline-flex items-center gap-1 h-8 px-2.5 rounded-md text-xs font-semibold border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500"
+          >
+            <X className="w-3.5 h-3.5" />
+            Limpar filtros
+          </button>
+        )}
+
+        {hasActiveFilters && (
+          <span className="text-[10px] text-slate-500 self-center ml-auto">
+            {filteredRecords.length} de {records.length} registro(s) no filtro
+          </span>
+        )}
+      </div>
+
       {/* Corpo */}
       <div className="p-4">
         {error ? (
@@ -243,6 +391,16 @@ export const ReworkLotCostSummary: React.FC<ReworkLotCostSummaryProps> = ({
               Adicione itens de retrabalho para este lote para visualizar os custos acumulados.
             </p>
           </div>
+        ) : filteredRecords.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-6 text-center">
+            <Filter className="w-8 h-8 text-slate-300 mb-2" />
+            <p className="text-sm font-semibold text-slate-600">
+              Nenhum registro corresponde aos filtros aplicados
+            </p>
+            <p className="text-xs text-slate-500 mt-1">
+              Ajuste o material ou o período para visualizar os custos.
+            </p>
+          </div>
         ) : (
           <>
             {/* Cards de totais */}
@@ -273,7 +431,8 @@ export const ReworkLotCostSummary: React.FC<ReworkLotCostSummaryProps> = ({
                 <p className="text-xl font-black text-slate-900 tabular-nums">
                   {formatQty(totals.totalQty)}
                   <span className="text-xs font-semibold text-slate-500 ml-1">
-                    {[...new Set(records.map((r) => r.unit).filter(Boolean))].join(', ') || 'un'}
+                    {[...new Set(filteredRecords.map((r) => r.unit).filter(Boolean))].join(', ') ||
+                      'un'}
                   </span>
                 </p>
               </div>
@@ -288,11 +447,11 @@ export const ReworkLotCostSummary: React.FC<ReworkLotCostSummaryProps> = ({
               </div>
             </div>
 
-            {/* Breakdown por material final */}
+            {/* Breakdown por material */}
             <div className="rounded-md border border-slate-200 overflow-hidden">
               <div className="px-3 py-2 bg-slate-50 border-b border-slate-200">
                 <span className="text-[10px] font-black uppercase tracking-wide text-slate-500">
-                  Breakdown por Material Final
+                  Breakdown por Material
                 </span>
               </div>
               <div className="overflow-x-auto">
